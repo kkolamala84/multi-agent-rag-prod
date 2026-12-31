@@ -1,0 +1,6 @@
+[
+ {"tenant_id":"tenant-a","doc_id":"hr-policy","title":"HR Policy","classification":"internal","allowed_groups":["eng"],"doc_type":"policy","tags":["hr"],"text":"# HR Policy\n## Leave\nEmployees receive twenty days of annual leave and ten sick days per year. Leave requests go through the HR portal two weeks in advance."},
+ {"tenant_id":"tenant-a","doc_id":"salary-bands","title":"Salary Bands","classification":"confidential","allowed_groups":["hr"],"doc_type":"policy","tags":["hr","compensation"],"text":"# Salary Bands\n## Bands\nThe confidential salary band for senior engineers ranges from 180000 to 240000 dollars. Compensation reviews happen every March."},
+ {"tenant_id":"tenant-a","doc_id":"exec-plan","title":"Executive Plan","classification":"restricted","allowed_roles":["admin"],"doc_type":"report","tags":["exec"],"text":"# Executive Plan\n## Acquisition\nThe restricted acquisition target codename is Project Falcon with a budget of fifty million dollars."},
+ {"tenant_id":"tenant-b","doc_id":"tenant-b-handbook","title":"Tenant B Handbook","classification":"internal","allowed_groups":["eng"],"doc_type":"guide","tags":["handbook"],"text":"# Tenant B Handbook\n## Onboarding\nTenant B onboarding takes three weeks and includes a buddy program and security training."}
+]

@@ -1,0 +1,44 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install ruff
+      - run: ruff check src evals tests
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e . mypy
+      - run: mypy src/multi_agent_rag/policy.py src/multi_agent_rag/context_budget.py src/multi_agent_rag/state.py --ignore-missing-imports
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e '.[dev]'
+      - run: MARAG_EMBEDDING_PROVIDER=hashing pytest tests -q
+  eval-gate:
+    runs-on: ubuntu-latest
+    needs: [unit-tests]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e '.[dev]'
+      - run: MARAG_EMBEDDING_PROVIDER=hashing python -m evals.runner
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: eval-results, path: results/}
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t multi-agent-rag-prod:ci .

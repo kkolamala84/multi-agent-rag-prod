@@ -1,0 +1,74 @@
+# Dev profile: explicit SPOFs (single host/containers) — see docs/HA.md.
+# Same images/env contract as prod. Optional profiles: observability, ha.
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      MARAG_ENV: dev
+      MARAG_QDRANT_MODE: server
+      MARAG_QDRANT_URL: http://qdrant:6333
+      MARAG_CHECKPOINTER: postgres
+      MARAG_MEMORY_STORE: postgres
+      MARAG_POSTGRES_DSN: postgresql://marag:marag@postgres:5432/marag
+      MARAG_EMBEDDING_PROVIDER: hashing
+      MARAG_OTEL_EXPORTER: otlp
+      MARAG_OTEL_ENDPOINT: http://otel-collector:4318/v1/traces
+    depends_on:
+      qdrant: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+  api-2:
+    extends: api
+    profiles: ["ha"]
+    ports: ["8001:8000"]
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    ports: ["127.0.0.1:6333:6333", "127.0.0.1:6334:6334"]
+    volumes: ["qdrant-data:/qdrant/storage"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: marag
+      POSTGRES_PASSWORD: marag
+      POSTGRES_DB: marag
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marag"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redis-data:/data"]
+    restart: unless-stopped
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.140.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["./deploy/otel/collector.yaml:/etc/otelcol/config.yaml:ro"]
+    ports: ["4317:4317", "4318:4318"]
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["observability"]
+    ports: ["3000:3000"]
+    restart: unless-stopped
+  tempo:
+    image: grafana/tempo:2.7.0
+    profiles: ["observability"]
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes: ["./deploy/otel/tempo.yaml:/etc/tempo.yaml:ro"]
+    ports: ["3200:3200"]
+    restart: unless-stopped
+volumes:
+  qdrant-data:
+  postgres-data:
+  redis-data:

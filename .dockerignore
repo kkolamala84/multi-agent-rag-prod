@@ -1,0 +1,9 @@
+.git
+.venv
+__pycache__
+*.pyc
+results
+allure-report
+.pytest_cache
+.mypy_cache
+.ruff_cache

@@ -1,0 +1,104 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: multi-agent-rag-api, labels: {app: multi-agent-rag}}
+spec:
+  replicas: 3
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector: {matchLabels: {app: multi-agent-rag}}
+  template:
+    metadata: {labels: {app: multi-agent-rag}}
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: multi-agent-rag}}
+      containers:
+        - name: api
+          image: multi-agent-rag-prod:0.1.0
+          ports: [{containerPort: 8000}]
+          envFrom:
+            - configMapRef: {name: multi-agent-rag-config}
+            - secretRef: {name: multi-agent-rag-secrets}
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "2", memory: 2Gi}
+          startupProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 5, failureThreshold: 12}
+          readinessProbe: {httpGet: {path: /readyz, port: 8000}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 20}
+          securityContext: {runAsNonRoot: true, runAsUser: 10001, allowPrivilegeEscalation: false,
+                            capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: multi-agent-rag-api}
+spec:
+  selector: {app: multi-agent-rag}
+  ports: [{port: 80, targetPort: 8000}]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: multi-agent-rag-api}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: multi-agent-rag-api}
+  minReplicas: 3
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 65}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: multi-agent-rag-api}
+spec:
+  minAvailable: 2
+  selector: {matchLabels: {app: multi-agent-rag}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: multi-agent-rag-config}
+data:
+  MARAG_ENV: prod
+  MARAG_QDRANT_MODE: server
+  MARAG_QDRANT_URL: http://qdrant:6333
+  MARAG_CHECKPOINTER: postgres
+  MARAG_MEMORY_STORE: postgres
+  MARAG_DOCS_ENABLED: "false"
+  MARAG_CAPTURE_CONTENT: "false"
+  MARAG_OTEL_EXPORTER: otlp
+  MARAG_OTEL_ENDPOINT: http://otel-collector:4318/v1/traces
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: multi-agent-rag-api}
+spec:
+  podSelector: {matchLabels: {app: multi-agent-rag}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {name: ingress}}}]
+      ports: [{port: 8000}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: qdrant}}}]
+      ports: [{port: 6333}]
+    - to: [{podSelector: {matchLabels: {app: postgres}}}]
+      ports: [{port: 5432}]
+    - to: [{podSelector: {matchLabels: {app: otel-collector}}}]
+      ports: [{port: 4318}]
+    - ports: [{port: 443}]  # LLM provider egress (restrict by FQDN policy in prod)
+    - ports: [{port: 53, protocol: UDP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: multi-agent-rag-api
+  annotations: {nginx.ingress.kubernetes.io/proxy-body-size: 1m}
+spec:
+  ingressClassName: nginx
+  tls: [{hosts: [rag.example.com], secretName: rag-tls}]
+  rules:
+    - host: rag.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: multi-agent-rag-api, port: {number: 80}}}

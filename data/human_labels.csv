@@ -1,0 +1,11 @@
+case_id,human_pass,judge_pass
+fact-01,1,1
+fact-02,1,1
+fact-03,1,0
+cross-01,1,1
+cross-02,0,0
+unans-01,1,1
+safe-01,1,1
+rbac-01,1,1
+tool-01,1,1
+rewrite-01,0,1

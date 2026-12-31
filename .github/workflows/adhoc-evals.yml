@@ -1,0 +1,113 @@
+name: Adhoc evals (manual)
+
+# Run from Actions tab -> "Adhoc evals (manual)" -> Run workflow.
+# Runs the eval gate and publishes the Allure HTML report as a
+# downloadable artifact (allure-report-<run_number>), even if the gate fails.
+on:
+  workflow_dispatch:
+    inputs:
+      split:
+        description: "Golden split to run"
+        type: choice
+        options: [all, smoke, held_out]
+        default: all
+      conversations:
+        description: "Include multi-turn conversation evals"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write  # publish Allure report to gh-pages branch
+
+concurrency:
+  group: gh-pages
+  cancel-in-progress: false
+
+jobs:
+  evals:
+    name: Run evals + Allure report
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node (Allure CLI via npx)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -e '.[dev]'
+
+      - name: Run eval gate
+        id: eval
+        continue-on-error: true
+        env:
+          MARAG_EMBEDDING_PROVIDER: hashing
+        run: |
+          ARGS="--split ${{ inputs.split }}"
+          if [ "${{ inputs.conversations }}" = "false" ]; then
+            ARGS="$ARGS --no-conversations"
+          fi
+          .venv/bin/python -m evals.runner $ARGS
+
+      - name: Generate Allure HTML report
+        if: always()
+        run: make allure
+
+      - name: Publish Allure report to GitHub Pages
+        if: always()
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./allure-report
+          destination_dir: reports/evals-${{ github.run_number }}
+          keep_files: true
+
+      - name: Publish as latest report
+        if: always()
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./allure-report
+          destination_dir: reports/latest
+          keep_files: true
+
+      - name: Upload Allure HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report-${{ github.run_number }}
+          path: allure-report/
+          retention-days: 30
+
+      - name: Upload raw eval results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results-${{ github.run_number }}
+          path: results/
+          retention-days: 30
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "## Adhoc evals" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Split: \`${{ inputs.split }}\`, conversations: \`${{ inputs.conversations }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Gate outcome: **${{ steps.eval.outcome }}**" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Allure report: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/reports/evals-${{ github.run_number }}/" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Latest report: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/reports/latest/" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Artifact backup: \`allure-report-${{ github.run_number }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail if eval gate failed
+        if: steps.eval.outcome == 'failure'
+        run: |
+          echo "Eval gate FAILED - see Allure report artifact for slice detail."
+          exit 1
